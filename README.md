@@ -1,4 +1,4 @@
-# Bảng Thông Báo Theo Tuần — V3.30
+# Bảng Thông Báo Theo Tuần — V3.30.1
 
 Ứng dụng web tĩnh (GitHub Pages) hiển thị thông báo của trường theo tuần,
 dữ liệu lưu trên Supabase. Giao diện mặc định là **Lịch tuần**: tuần chia theo ngày,
@@ -71,6 +71,7 @@ Editor có hai chế độ nằm ngang:
 - HTML luôn sanitize khi đổi chế độ và khi lưu.
 - Code HTML hiển thị trực tiếp, không dùng lớp text trong suốt.
 - Có số dòng và Tab = 2 spaces.
+- Khi mở tab HTML, mỗi đoạn nằm trên một dòng mã riêng. Danh sách và bảng được thụt lề theo cấu trúc.
 - Heading trong Visual được đổi theo block, tránh tạo `<h3>` nằm sai bên trong `<p>`.
 
 ## Tabs
@@ -456,6 +457,10 @@ Chọn hướng **Lịch tuần theo ngày + khung đọc** sau khi so sánh hai
   (đăng nhập, đăng/sửa/xóa, nhập nhanh, tuần, chuyên mục, năm học, đăng xuất) cho
   cùng kết quả và cùng thao tác ghi như bản trước khi tách.
 
+
+## V3.30.1 — Xuống dòng khi xem mã HTML
+
+Trong form đăng hoặc sửa thông báo, tab HTML tách dòng cho tiêu đề, đoạn văn, ngắt dòng và các khối lồng nhau. Có thể chỉnh sửa trực tiếp từng dòng. Xem thêm kết quả [kiểm thử V3.30.1](docs/qa/QA-V3.30.1.md).
 
 ## V3.30 — Tệp đính kèm cho thông báo
 

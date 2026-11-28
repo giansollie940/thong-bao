@@ -1,6 +1,55 @@
 (() => {
   "use strict";
 
+  const sourceBlocks = new Set((
+    "article section nav div p hr h2 h3 h4 h5 ul ol li blockquote details summary " +
+    "figure figcaption table caption thead tbody tfoot tr th td pre style"
+  ).split(" "));
+
+  function formatHtmlSource(clean) {
+    const template = document.createElement("template");
+    template.innerHTML = clean;
+
+    // Giữ cách xuống dòng đã có. Một khoảng trắng giữa hai khối chỉ cần một dòng mới.
+    function breakBefore(parent, node, depth) {
+      const left = node ? node.previousSibling : parent.lastChild;
+      if (/\n[\t ]*$/.test(left?.nodeValue || "") ||
+          /^[\t ]*\n/.test(node?.nodeValue || "")) return;
+      const separator = "\n" + "  ".repeat(depth);
+      if (left?.nodeType === Node.TEXT_NODE && /^[\t ]+$/.test(left.data)) {
+        left.data = separator;
+      } else {
+        parent.insertBefore(document.createTextNode(separator), node);
+      }
+    }
+
+    function formatChildren(parent, depth) {
+      const nested = parent !== template.content;
+      let previous = null;
+      for (const node of [...parent.childNodes]) {
+        if (node.nodeType === Node.TEXT_NODE && /^[\t\n\r ]*$/.test(node.data)) continue;
+        const block = sourceBlocks.has(node.localName);
+        if ((block && (nested || previous)) || sourceBlocks.has(previous?.localName)) {
+          breakBefore(parent, node, depth);
+        } else if (previous?.localName === "br") {
+          breakBefore(parent, node, Math.max(0, depth - 1));
+        }
+
+        if (node.childElementCount && !node.matches("pre, code, kbd, style") &&
+            !node.style.whiteSpace) {
+          formatChildren(node, depth + 1);
+        }
+        previous = node;
+      }
+      if (nested && sourceBlocks.has(previous?.localName)) {
+        breakBefore(parent, null, depth - 1);
+      }
+    }
+
+    formatChildren(template.content, 0);
+    return template.innerHTML;
+  }
+
   // onImagePaste(file) tải ảnh lên và trả về địa chỉ ảnh; không truyền thì dán ảnh như cũ.
   function create({ root, renderer, onToast = () => {}, onImagePaste = null } = {}) {
     if (!root || !renderer) {
@@ -30,6 +79,7 @@
     }
 
     let currentView = "visual";
+    let formattedSource = null;
     let savedVisualRange = null;
     let savedVisualOffsets = null;
     let savedSourceSelection = {
@@ -1020,10 +1070,23 @@
       );
     }
 
+    // Khi chỉ xem mã, giữ nguyên nội dung gốc và số ký tự khi quay lại hoặc lưu.
+    function sourceHtml() {
+      return source.value === formattedSource
+        ? visualHtmlWithoutNormalization()
+        : sanitize(source.value);
+    }
+
+    function showFormattedSource() {
+      formattedSource = formatHtmlSource(source.value);
+      source.value = formattedSource;
+      updateLineNumbers();
+      syncLineNumberScroll();
+    }
+
     function syncSourceToVisual() {
-      const clean = sanitize(
-        source.value
-      );
+      const clean = sourceHtml();
+      formattedSource = null;
 
       source.value = clean;
       visual.innerHTML = clean;
@@ -1051,7 +1114,7 @@
       const html =
         currentView === "visual"
           ? visualHtmlWithoutNormalization()
-          : sanitize(source.value);
+          : sourceHtml();
 
       updateCounterFromHtml(html);
     }
@@ -1065,6 +1128,7 @@
 
       if (currentView === "visual" && view === "html") {
         syncVisualToSource();
+        showFormattedSource();
       } else if (currentView === "html" && view === "visual") {
         syncSourceToVisual();
       }
@@ -2773,6 +2837,7 @@
       { view = "visual", focus = false } = {}
     ) {
       const clean = sanitize(value);
+      formattedSource = null;
 
       source.value = clean;
       visual.innerHTML = clean;
@@ -2795,6 +2860,7 @@
       updateLineNumbers();
       syncLineNumberScroll();
       updateCounter();
+      if (currentView === "html" && view === "html") showFormattedSource();
       setView(view, { focus });
     }
 
@@ -2810,6 +2876,7 @@
       source.value = clean;
       visual.innerHTML = clean;
 
+      if (currentView === "html") showFormattedSource();
       updateLineNumbers();
       updateCounter();
 
@@ -2817,6 +2884,7 @@
     }
 
     function clear() {
+      formattedSource = null;
       source.value = "";
       visual.innerHTML = "";
       savedVisualRange = null;
