@@ -49,6 +49,13 @@ const { loadPlaywright, openApp } = require('./harness.cjs');
   check(!(await page.$('#announcement-visual-editor .editor-image-uploading')), 'no upload placeholder left behind');
   check((await page.inputValue('#announcement-content')).includes(src), 'the HTML source contains the image');
 
+  await page.focus('#announcement-visual-editor');
+  await page.keyboard.press('Control+z');
+  check(!(await page.$('#announcement-visual-editor img')), 'undo removes the image');
+  check((await page.textContent('#announcement-visual-editor')).includes('Trước ảnh'), 'undo preserves preceding text');
+  await page.keyboard.press('Control+y');
+  check((await page.inputValue('#announcement-content')).includes(src), 'redo restores the uploaded image URL');
+
   // --- A large screenshot is shrunk before upload. ---
   const bigBefore = (await writes()).length;
   const bigSize = await page.evaluate(async () => {
