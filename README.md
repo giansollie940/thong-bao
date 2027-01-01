@@ -1,4 +1,4 @@
-# Bảng Thông Báo Theo Tuần — V3.30.1
+# Bảng Thông Báo Theo Tuần — V3.30.2
 
 Ứng dụng web tĩnh (GitHub Pages) hiển thị thông báo của trường theo tuần,
 dữ liệu lưu trên Supabase. Giao diện mặc định là **Lịch tuần**: tuần chia theo ngày,
@@ -457,6 +457,12 @@ Chọn hướng **Lịch tuần theo ngày + khung đọc** sau khi so sánh hai
   (đăng nhập, đăng/sửa/xóa, nhập nhanh, tuần, chuyên mục, năm học, đăng xuất) cho
   cùng kết quả và cùng thao tác ghi như bản trước khi tách.
 
+
+## V3.30.2 — Hoàn tác khi soạn thông báo
+
+Dùng **Ctrl+Z** để hoàn tác và **Ctrl+Y** hoặc **Ctrl+Shift+Z** để làm lại.
+Trên Mac dùng Command thay Ctrl. Hai chế độ Soạn thảo và HTML dùng chung lịch sử
+tối đa 100 bước cho từng bản nháp. Khi dán ảnh, hãy đợi tải xong để hoàn tác.
 
 ## V3.30.1 — Xuống dòng khi xem mã HTML
 

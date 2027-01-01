@@ -1038,6 +1038,114 @@
         `${chars} ký tự · ${words} từ`;
     }
 
+    // Range.insertNode and textarea.setRangeText bypass native undo.
+    // Keep one timeline per editor. Switching views only changes its presentation.
+    const history = [];
+    let position = -1;
+    let typing = null;
+    let applyingInlineCommand = false;
+
+    function selectionOffsets() {
+      return currentView === "visual" ? savedVisualOffsets
+        : { start: source.selectionStart, end: source.selectionEnd };
+    }
+
+    function snapshot() {
+      const code = currentView === "html";
+      return {
+        html: code ? sourceHtml() : source.value,
+        formatted: code && source.value === formattedSource,
+        raw: code ? source.value : null,
+        selection: selectionOffsets()
+      };
+    }
+
+    function resetHistory() {
+      history.length = 0;
+      position = 0;
+      history.push(snapshot());
+      typing = null;
+    }
+
+    function recordChange(type) {
+      if (pendingImageUploads || visual.querySelector(".editor-image-uploading")) return;
+      const next = snapshot();
+      const prev = history[position];
+      if (prev.html === next.html && prev.raw === next.raw) return;
+
+      const now = performance.now();
+      const group = ["insertText", "insertCompositionText", "deleteContentBackward",
+        "deleteContentForward"].includes(type);
+      if (!group || typing?.type !== type || now - typing.time > 1000) {
+        history.splice(position + 1);
+        if (history.length >= 101) history.shift();
+        position = history.length;
+      }
+      history[position] = next;
+      typing = group ? { type, time: now } : null;
+    }
+
+    function moveHistory(event, direction) {
+      event.preventDefault();
+      typing = null;
+      if (pendingImageUploads) {
+        onToast("Chờ ảnh tải xong rồi hãy hoàn tác hoặc làm lại.");
+        return;
+      }
+      const entry = history[position + direction];
+      if (!entry) return;
+      position += direction;
+      visual.innerHTML = entry.html;
+      savedVisualRange = null;
+      savedVisualOffsets = entry.raw === null ? entry.selection : null;
+      formattedSource = null;
+      source.value = entry.html;
+      if (currentView === "html") {
+        if (entry.raw === null) showFormattedSource();
+        else {
+          source.value = entry.raw;
+          if (entry.formatted) formattedSource = entry.raw;
+        }
+        const range = entry.raw !== null && entry.selection;
+        source.setSelectionRange(range ? range.start : 0, range ? range.end : 0);
+        saveSourceSelection();
+      } else {
+        restoreVisualSelection({ focus: false });
+      }
+      updateLineNumbers();
+      syncLineNumberScroll();
+      updateCounter();
+      history[position] = snapshot();
+    }
+
+    for (const field of [visual, source]) {
+      field.addEventListener("keydown", event => {
+        if (event.isComposing || event.altKey || !(event.ctrlKey || event.metaKey)) return;
+        const key = event.key.toLowerCase();
+        if (key === "z" || key === "y") {
+          moveHistory(event, key === "y" || event.shiftKey ? 1 : -1);
+        }
+      });
+      field.addEventListener("beforeinput", event => {
+        if (event.inputType === "historyUndo" || event.inputType === "historyRedo") {
+          moveHistory(event, event.inputType === "historyUndo" ? -1 : 1);
+          return;
+        }
+        if (field === visual) saveVisualSelection();
+        const offsets = selectionOffsets();
+        const previous = history[position].selection;
+        if (offsets && (offsets.start !== offsets.end || offsets.start !== previous?.end)) {
+          typing = null;
+        }
+        if (!pendingImageUploads && offsets) {
+          history[position].selection = offsets;
+        }
+      });
+      for (const name of ["pointerdown", "blur"]) {
+        field.addEventListener(name, () => { typing = null; });
+      }
+    }
+
     function syncVisualTypingToSource() {
       /*
        * Khi gõ chữ bình thường chỉ mirror dữ liệu.
@@ -1052,7 +1160,7 @@
       updateCounterFromHtml(clean);
     }
 
-    function syncVisualToSource() {
+    function syncVisualToSource({ record = true } = {}) {
       /*
        * Full normalizer chỉ chạy ở ranh giới an toàn:
        * paste/format/save/chuyển tab.
@@ -1068,6 +1176,7 @@
       updateCounterFromHtml(
         source.value
       );
+      if (record) recordChange();
     }
 
     // Khi chỉ xem mã, giữ nguyên nội dung gốc và số ký tự khi quay lại hoặc lưu.
@@ -1127,13 +1236,17 @@
       }
 
       if (currentView === "visual" && view === "html") {
-        syncVisualToSource();
+        syncVisualToSource({ record: false });
         showFormattedSource();
       } else if (currentView === "html" && view === "visual") {
         syncSourceToVisual();
       }
 
-      currentView = view;
+      if (view !== currentView) {
+        currentView = view;
+        typing = null;
+        if (position >= 0) history[position] = snapshot();
+      }
       root.dataset.view = view;
 
       for (const tab of tabs) {
@@ -2473,9 +2586,13 @@
        * whole selection already has it. This avoids endlessly nesting
        * <strong>/<em>/<u>/<s> wrappers after sequential formatting.
        */
-      const changed =
-        typeof document.execCommand === "function" &&
-        document.execCommand(command, false, null);
+      let changed;
+      applyingInlineCommand = true;
+      try {
+        changed = document.execCommand?.(command, false, null);
+      } finally {
+        applyingInlineCommand = false;
+      }
 
       if (!changed) {
         wrapVisual(fallbackTag, placeholder);
@@ -2765,13 +2882,15 @@
 
     visual.addEventListener(
       "input",
-      () => {
+      event => {
         /*
          * Browser vừa đặt caret đúng vị trí sau ký tự mới.
          * Lưu selection đó trước rồi chỉ mirror HTML.
          */
         saveVisualSelection();
         syncVisualTypingToSource();
+        // Inline commands finish normalizing in syncVisualToSource.
+        if (!applyingInlineCommand) recordChange(event.inputType);
       }
     );
     visual.addEventListener(
@@ -2802,7 +2921,8 @@
 
     source.addEventListener(
       "input",
-      () => {
+      event => {
+        recordChange(event.inputType);
         updateLineNumbers();
         updateCounter();
       }
@@ -2862,11 +2982,12 @@
       updateCounter();
       if (currentView === "html" && view === "html") showFormattedSource();
       setView(view, { focus });
+      resetHistory();
     }
 
     function getHtml() {
       if (currentView === "visual") {
-        syncVisualToSource();
+        syncVisualToSource({ record: false });
       } else {
         syncSourceToVisual();
       }
@@ -2899,6 +3020,7 @@
       syncLineNumberScroll();
       setView("visual", { focus: false });
       updateCounter();
+      resetHistory();
     }
 
     clear();
